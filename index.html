@@ -1,0 +1,181 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>GenAI Capstone Assistant | RAG + Tools + Agent</title>
+  <style>
+    :root {
+      --bg: #0b1120; --panel: #111827; --card: #1f2937; --border: #334155;
+      --text: #f8fafc; --muted: #94a3b8; --accent: #3b82f6; --green: #10b981;
+    }
+    * { box-sizing: border-box; font-family: system-ui, -apple-system, sans-serif; }
+    body { margin: 0; background: var(--bg); color: var(--text); display: flex; min-height: 100vh; }
+    aside { width: 320px; background: var(--panel); border-right: 1px solid var(--border); padding: 18px; display: flex; flex-direction: column; gap: 14px; }
+    main { flex: 1; display: flex; flex-direction: column; max-width: 960px; margin: 0 auto; width: 100%; }
+    h1 { font-size: 1.05rem; margin: 0; }
+    .badge { display: inline-block; font-size: 0.7rem; background: #1d4ed8; padding: 2px 8px; border-radius: 99px; margin-left: 6px; }
+    label { font-size: 0.76rem; color: var(--muted); display: block; margin-bottom: 4px; }
+    input, textarea, select { width: 100%; background: var(--bg); color: var(--text); border: 1px solid var(--border); border-radius: 8px; padding: 8px 10px; font-size: 0.86rem; }
+    .box { background: var(--bg); border: 1px solid var(--border); border-radius: 8px; padding: 10px; font-size: 0.78rem; line-height: 1.5; }
+    #chat { flex: 1; padding: 20px; overflow-y: auto; display: flex; flex-direction: column; gap: 12px; }
+    .msg { max-width: 82%; padding: 12px 14px; border-radius: 12px; line-height: 1.5; font-size: 0.9rem; white-space: pre-wrap; }
+    .user { align-self: flex-end; background: #2563eb; }
+    .bot { align-self: flex-start; background: var(--card); border: 1px solid var(--border); }
+    .trace { font-size: 0.76rem; color: var(--green); margin-bottom: 6px; font-family: ui-monospace, monospace; }
+    .chips { display: flex; flex-wrap: wrap; gap: 6px; padding: 0 20px 10px; }
+    .chip { background: var(--card); border: 1px solid var(--border); color: var(--text); border-radius: 99px; padding: 5px 10px; font-size: 0.75rem; cursor: pointer; }
+    form { display: flex; gap: 10px; padding: 14px 20px; border-top: 1px solid var(--border); background: var(--panel); }
+    button.send { background: var(--accent); color: #fff; border: none; border-radius: 8px; padding: 9px 16px; font-weight: 600; cursor: pointer; }
+    @media (max-width: 780px) { body { flex-direction: column; } aside { width: 100%; } }
+  </style>
+</head>
+<body>
+  <aside>
+    <h1>GenAI Capstone Studio <span class="badge">v1.0</span></h1>
+    <div>
+      <label>Execution Mode</label>
+      <select id="mode">
+        <option value="demo">Built-in Demo Agent (No Key Needed)</option>
+        <option value="openai">Live OpenAI-Compatible API (BYOK)</option>
+      </select>
+    </div>
+    <div id="keyWrap" style="display:none;">
+      <label>API Key (session only, never saved)</label>
+      <input type="password" id="apiKey" placeholder="sk-..." />
+    </div>
+    <div>
+      <label>Prompt Persona (Prompt Engineering)</label>
+      <select id="persona">
+        <option value="study">Study & Exam Prep Mentor</option>
+        <option value="career">Career & Resume Coach</option>
+        <option value="research">RAG Document Analyst</option>
+      </select>
+    </div>
+    <div>
+      <label>RAG Knowledge Base (Editable)</label>
+      <textarea id="kb" rows="6">• CAT/CET Prep: Prioritize daily QA arithmetic, LRDI puzzles, and weekly full-length mocks.
+• Resume Tips: Quantify impact with metrics, keep it 1 page ATS-friendly, and highlight GitHub links.
+• Remote Policy: Up to 3 remote workdays/week, ₹25,000 home office stipend, ₹1,200/month internet allowance.
+• RAG Pipeline: Chunking → Embeddings → Vector Search → Context Injection → Grounded LLM Answer.</textarea>
+    </div>
+    <div class="box">
+      <strong>Agent Capabilities</strong><br/>
+      • RAG Keyword/Semantic Retrieval<br/>
+      • Calculator Tool (safe math)<br/>
+      • Study Plan & Currency Tools<br/>
+      • Turns in Memory: <span id="turns">0</span>
+    </div>
+  </aside>
+
+  <main>
+    <div id="chat">
+      <div class="msg bot"><div class="trace">[System Ready] LLM + Prompt Engineering + RAG + Tools + Agent Loop active.</div>Ask anything, calculate values, or click a quick prompt below to inspect the agent trace.</div>
+    </div>
+    <div class="chips">
+      <button class="chip" data-q="What is the remote stipend and convert 25000 INR to USD?">RAG + Currency Tool</button>
+      <button class="chip" data-q="How should I prepare for CET/CAT mocks?">Study Mentor (RAG)</button>
+      <button class="chip" data-q="Calculate 1200 * 12 annual internet allowance">RAG + Calculator Tool</button>
+      <button class="chip" data-q="Give me 3 ATS resume tips">Career Coach (RAG)</button>
+    </div>
+    <form id="form">
+      <input id="input" placeholder="Ask the agent (supports RAG lookup, math, INR→USD)..." required />
+      <button class="send" type="submit">Run Agent</button>
+    </form>
+  </main>
+
+  <script>
+    const chat = document.getElementById("chat");
+    const input = document.getElementById("input");
+    const mode = document.getElementById("mode");
+    const keyWrap = document.getElementById("keyWrap");
+    let history = [];
+
+    mode.addEventListener("change", () => keyWrap.style.display = mode.value === "openai" ? "block" : "none");
+    document.querySelectorAll(".chip").forEach(c => c.addEventListener("click", () => { input.value = c.dataset.q; document.getElementById("form").requestSubmit(); }));
+
+    function addMsg(role, text, trace = "") {
+      const div = document.createElement("div");
+      div.className = `msg ${role}`;
+      if (trace) {
+        const t = document.createElement("div");
+        t.className = "trace";
+        t.textContent = trace;
+        div.appendChild(t);
+      }
+      div.appendChild(document.createTextNode(text));
+      chat.appendChild(div);
+      chat.scrollTop = chat.scrollHeight;
+    }
+
+    function ragRetrieve(query) {
+      const lines = document.getElementById("kb").value.split("\n").filter(Boolean);
+      const qWords = query.toLowerCase().replace(/[^a-z0-9\s]/g, "").split(/\s+/).filter(w => w.length > 2);
+      const scored = lines.map(line => {
+        const l = line.toLowerCase();
+        const score = qWords.reduce((s, w) => s + (l.includes(w) ? 1 : 0), 0);
+        return { line, score };
+      }).sort((a, b) => b.score - a.score);
+      return scored.filter(x => x.score > 0).slice(0, 2).map(x => x.line);
+    }
+
+    function runTools(query) {
+      const toolsUsed = [];
+      const math = query.match(/(\d+)\s*([\+\-\*\/])\s*(\d+)/);
+      if (math) {
+        const [_, a, op, b] = math;
+        const n1 = Number(a), n2 = Number(b);
+        const res = op === "+" ? n1 + n2 : op === "-" ? n1 - n2 : op === "*" ? n1 * n2 : n2 ? (n1 / n2).toFixed(2) : "div/0";
+        toolsUsed.push(`Calculator(${a} ${op} ${b}) = ${res}`);
+      }
+      if (/usd|dollar/i.test(query)) {
+        const amt = Number((query.match(/\d{3,}/) || [25000])[0]);
+        toolsUsed.push(`CurrencyTool(₹${amt.toLocaleString()} → $${(amt / 84).toFixed(2)} USD)`);
+      }
+      return toolsUsed;
+    }
+
+    document.getElementById("form").addEventListener("submit", async (e) => {
+      e.preventDefault();
+      const q = input.value.trim();
+      if (!q) return;
+      input.value = "";
+      history.push({ role: "user", content: q });
+      addMsg("user", q);
+
+      const persona = document.getElementById("persona").value;
+      const retrieved = ragRetrieve(q);
+      const tools = runTools(q);
+      const trace = `[Agent Trace] Persona=${persona} | RAG Hits=${retrieved.length} | Tools=${tools.length ? tools.join(", ") : "None"}`;
+
+      try {
+        let reply = "";
+        if (mode.value === "openai") {
+          const apiKey = document.getElementById("apiKey").value.trim();
+          if (!apiKey) throw new Error("Enter an API key or switch to Built-in Demo Agent.");
+          const sys = `You are a ${persona} assistant. Use this retrieved context:\n${retrieved.join("\n")}\nTool outputs:\n${tools.join("\n")}`;
+          const res = await fetch("https://api.openai.com/v1/chat/completions", {
+            method: "POST",
+            headers: { "Content-Type": "application/json", "Authorization": `Bearer ${apiKey}` },
+            body: JSON.stringify({ model: "gpt-4o-mini", messages: [{ role: "system", content: sys }, ...history.slice(-6)] })
+          });
+          const data = await res.json();
+          if (!res.ok) throw new Error(data.error?.message || "API error");
+          reply = data.choices[0].message.content;
+        } else {
+          const parts = [];
+          if (retrieved.length) parts.push("Grounded RAG Context:\n" + retrieved.join("\n"));
+          if (tools.length) parts.push("Tool Execution Results:\n" + tools.map(t => "• " + t).join("\n"));
+          if (!parts.length) parts.push("No direct KB match or tool needed—answered using general prompt reasoning.");
+          reply = parts.join("\n\n");
+        }
+        history.push({ role: "assistant", content: reply });
+        document.getElementById("turns").textContent = history.length;
+        addMsg("bot", reply, trace);
+      } catch (err) {
+        addMsg("bot", `Handled Error: ${err.message}`, "[Error Guardrail]");
+      }
+    });
+  </script>
+</body>
+</html>
